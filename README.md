@@ -52,7 +52,7 @@ The two stages have different jobs:
 | Rules run | `INLINE` rules: fast, single lookups | `MONITORING` rules; plus a **catch-up** run of the `INLINE` rules when the payment was never scored |
 | Output | APPROVE / REVIEW / BLOCK to the caller, alert if not approved | Alert only, marked with whether funds have already moved |
 
-Today the monitoring stage's main job is the catch-up: payments that slipped through unscored during a fraud-service outage are scored as soon as the service is back (the events wait in Kafka), and any hit becomes an alert flagged `fundsMoved = true` so analysts know recovery is urgent. Monitoring-only rules (wide windows, cross-account patterns) and flags that feed the inline stage come next in the roadmap.
+Today the monitoring stage's main job is the catch-up: payments that slipped through unscored during a fraud-service outage are scored as soon as the service is back (the events wait in Kafka), and any hit becomes an alert flagged `fundsMoved = true` so analysts know recovery is urgent. Monitoring-only rules (wide windows, cross-account patterns) come next in the roadmap, along with a blacklist fed back from confirmed fraud cases into the inline stage.
 
 ## Rules
 
@@ -201,7 +201,7 @@ These are deliberate next steps, not oversights:
 - **Analyst identity is trusted from a request header.** `X-Analyst-Id` is not authenticated yet; Spring Security with JWT is planned. Confirming fraud also has no second approver (maker-checker) yet.
 - **Rule changes reach other instances by polling.** An update applies immediately on the instance that received it and within one refresh interval (10 s) elsewhere; a push notification (e.g. Redis Pub/Sub) with polling kept as a safety net would shorten that gap.
 - **Dead letters are not yet alerted on.** They are logged at ERROR and listed by the API, but nothing pages an operator; an alert on the dead-letter count comes with the observability work.
-- **No monitoring-only rules yet.** All current rules are `INLINE`, so the monitoring stage only does catch-up scoring for unscored payments. Wide-window and cross-account rules, and flags they set for the inline stage, are next.
+- **No monitoring-only rules yet.** All current rules are `INLINE`, so the monitoring stage only does catch-up scoring for unscored payments. Wide-window and cross-account rules are next.
 - **Simplified core behaviour.** The simulator treats `REVIEW` as executed; a real core would step up authentication first. For monitoring alerts the `decision` column means risk level (REVIEW = medium, BLOCK = high), not an approval decision.
 - **Event time is trusted.** The velocity window uses the transaction's own timestamp; a production system would reject timestamps that drift too far from server time.
 
@@ -217,7 +217,7 @@ These are deliberate next steps, not oversights:
 - [x] Integration tests on Testcontainers (Postgres, Kafka, Redis) covering the inline and monitoring flows
 - [x] Transaction history: persist every completed transaction and expose an account history for investigations
 - [x] Dead letters: durable record, replay and discard, exponential back-off
-- [ ] Blacklist flags: set by monitoring and by confirmed cases, checked inline in a single Redis lookup
+- [ ] Blacklist: accounts, devices and IPs added by analysts or automatically from confirmed fraud cases, checked inline in a single Redis lookup
 - [ ] Device and recipient features: new device + high value, accounts sharing a device, new recipients in 24 h (first monitoring-only rule), mule-account detection on the receiving side
 - [ ] Amount per 1 h / 24 h and impossible travel
 - [ ] Rule scanner: scheduled detection over the stored transaction history

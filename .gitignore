@@ -12,3 +12,7 @@ Thumbs.db
 
 # Env / secrets
 .env
+
+# Local notes
+CLAUDE.md
+docs/HANDOVER.md

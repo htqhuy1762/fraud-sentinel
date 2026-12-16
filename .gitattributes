@@ -1,0 +1,8 @@
+# Store every text file with LF in the repository and check it out with LF,
+# so diffs never fill up with line-ending changes. Windows scripts keep CRLF.
+* text=auto eol=lf
+
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.jar binary

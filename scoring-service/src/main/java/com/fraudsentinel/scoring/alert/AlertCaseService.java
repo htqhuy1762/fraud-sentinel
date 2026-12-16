@@ -2,6 +2,9 @@ package com.fraudsentinel.scoring.alert;
 
 import com.fraudsentinel.scoring.domain.RuleAlertEvent;
 
+import com.fraudsentinel.scoring.domain.FraudConfirmedEvent;
+import org.springframework.context.ApplicationEventPublisher;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,12 +19,14 @@ public class AlertCaseService {
 
     private final AlertRepository alerts;
     private final AlertAuditRepository audits;
+    private final ApplicationEventPublisher publisher;
     private final Clock clock;
 
-    public AlertCaseService(AlertRepository alerts, AlertAuditRepository audits, Clock clock) {
+    public AlertCaseService(AlertRepository alerts, AlertAuditRepository audits, Clock clock, ApplicationEventPublisher publisher) {
         this.alerts = alerts;
         this.audits = audits;
         this.clock = clock;
+        this.publisher = publisher;
     }
 
     @Transactional
@@ -57,6 +62,11 @@ public class AlertCaseService {
         Instant now = Instant.now(clock);
         alert.resolve(analyst, outcome, note, now);
         audits.save(AlertAuditEntry.of(alert, "RESOLVED", from, analyst, note, now));
+
+        if (outcome == AlertStatus.CONFIRMED_FRAUD) {
+            publisher.publishEvent(new FraudConfirmedEvent(alert.getId(), alert.getAccountId(),
+                    alert.getReceiverAccount(), alert.getDeviceId(), alert.getIp(), analyst));
+        }
         return AlertView.of(alert);
     }
 

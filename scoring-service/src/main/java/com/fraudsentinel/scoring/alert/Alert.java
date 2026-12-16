@@ -19,6 +19,11 @@ public class Alert {
 
     private String txnId;
     private String accountId;
+
+    private String receiverAccount;
+    private String deviceId;
+    private String ip;
+
     private BigDecimal amount;
     private String currency;
     private int score;
@@ -63,6 +68,9 @@ public class Alert {
         a.createdAt = event.createdAt();
         a.stage = event.stage();
         a.fundsMoved = event.fundsMoved();
+        a.receiverAccount = event.transaction().receiverAccount();
+        a.deviceId = event.transaction().deviceId();
+        a.ip = event.transaction().ip();
         return a;
     }
 
@@ -125,4 +133,7 @@ public class Alert {
     public Instant getAssignedAt() { return assignedAt; }
     public Instant getResolvedAt() { return resolvedAt; }
     public String getResolutionNote() { return resolutionNote; }
+    public String getReceiverAccount() { return receiverAccount; }
+    public String getDeviceId() { return deviceId; }
+    public String getIp() { return ip; }
 }

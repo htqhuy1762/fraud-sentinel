@@ -57,3 +57,5 @@ app:
       initial-interval-ms: 500
       multiplier: 2.0
       max-elapsed-ms: 10000
+  blacklist:
+    reconcile-ms: 300000

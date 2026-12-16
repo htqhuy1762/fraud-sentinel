@@ -1,0 +1,5 @@
+# Commits that only reformat files. GitHub skips them in blame automatically;
+# locally run once: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# chore: normalize line endings to LF
+2e44fc8092a9a53962966028ec7c0b4112297044

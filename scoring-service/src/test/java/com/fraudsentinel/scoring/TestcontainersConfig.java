@@ -22,18 +22,18 @@ public class TestcontainersConfig {
     @Bean
     @ServiceConnection
     PostgreSQLContainer postgres() {
-        return new PostgreSQLContainer("postgres:16");
+        return new PostgreSQLContainer("postgres:18.7");
     }
 
     @Bean
     @ServiceConnection
     KafkaContainer kafka() {
-        return new KafkaContainer("apache/kafka:4.1.0");
+        return new KafkaContainer("apache/kafka:4.4.0");
     }
 
     @Bean
     @ServiceConnection(name = "redis")
     GenericContainer<?> redis() {
-        return new GenericContainer<>("redis:7").withExposedPorts(6379);
+        return new GenericContainer<>("redis:8.12.2").withExposedPorts(6379);
     }
 }

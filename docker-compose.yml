@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18.7
     container_name: fs-postgres
     environment:
       POSTGRES_DB: fraud
@@ -9,16 +9,17 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # Image 18 lưu data ở /var/lib/postgresql/18/docker: mount thư mục cha, không mount .../data
+      - pgdata:/var/lib/postgresql
 
   redis:
-    image: redis:7
+    image: redis:8.12.2
     container_name: fs-redis
     ports:
       - "6379:6379"
 
   kafka:
-    image: apache/kafka:4.1.0
+    image: apache/kafka:4.4.0
     container_name: fs-kafka
     ports:
       - "9092:9092"

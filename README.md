@@ -111,7 +111,7 @@ A dedicated recorder reads every DLT topic into the `dead_letter` table (payload
 
 ## Tech stack
 
-Java 21 · Spring Boot 4 · Apache Kafka 4.1 (KRaft) · Redis 7 · PostgreSQL 16 · Flyway · Docker Compose
+Java 21 · Spring Boot 4 · Apache Kafka 4.4 (KRaft) · Redis 8 · PostgreSQL 18 · Flyway · Docker Compose
 
 ## Getting started
 

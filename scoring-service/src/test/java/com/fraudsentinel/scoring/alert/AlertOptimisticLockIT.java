@@ -11,6 +11,11 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,7 +24,42 @@ import static org.junit.jupiter.api.Assertions.*;
 class AlertOptimisticLockIT {
 
     @Autowired AlertRepository repository;
+    @Autowired AlertAuditRepository audits;
+    @Autowired AlertCaseService caseService;
     @Autowired PlatformTransactionManager txManager;
+
+    // Analyst bấm "resolve" hai lần cùng lúc. Chạy chồng nhau → @Version chặn bên commit sau;
+    // chạy lần lượt → bên sau thấy trạng thái đã kết luận. Cả hai cách: đúng một lần thành công, một dòng audit.
+    @Test
+    void concurrent_double_resolve_succeeds_once_and_is_audited_once() throws Exception {
+        Long id = repository.save(AlertWorkflowTest.newAlert()).getId();
+        caseService.assign(id, "alice");
+
+        CountDownLatch start = new CountDownLatch(1);
+        List<RuntimeException> failures = new CopyOnWriteArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            for (int i = 0; i < 2; i++) {
+                pool.submit(() -> {
+                    start.await();
+                    try {
+                        caseService.resolve(id, "alice", AlertStatus.FALSE_POSITIVE, "double click");
+                    } catch (RuntimeException e) {
+                        failures.add(e);
+                    }
+                    return null;
+                });
+            }
+            start.countDown();
+        }
+
+        assertEquals(1, failures.size(), () -> "failures: " + failures);
+        assertTrue(failures.get(0) instanceof ObjectOptimisticLockingFailureException
+                || failures.get(0) instanceof AlertStateException, () -> "unexpected: " + failures.get(0));
+        long resolved = audits.findByAlertIdOrderByCreatedAtAsc(id).stream()
+                .filter(e -> "RESOLVED".equals(e.getAction()))
+                .count();
+        assertEquals(1, resolved);
+    }
 
     @Test
     void second_analyst_with_stale_copy_is_rejected() {

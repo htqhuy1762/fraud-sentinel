@@ -56,9 +56,9 @@ public class RuleConfigProvider {
                 continue;
             }
             try {
-                Object params = json.readValue(e.getParams(), rule.paramsType());
+                Object params = parse(rule, e.getParams());
                 next.put(e.getCode(), new RuleConfig(e.getCode(), e.isEnabled(), e.getScore(), params, e.getVersion()));
-            } catch (JacksonException ex) {
+            } catch (JacksonException | InvalidInputException ex) {
                 RuleConfig previous = snapshot.get(e.getCode());
                 log.error("Invalid params for rule {} (version {}), keeping previous: {}",
                         e.getCode(), e.getVersion(), previous, ex);
@@ -83,9 +83,21 @@ public class RuleConfigProvider {
             throw new RuleNotFoundException(code);
         }
         try {
-            json.readValue(paramsJson, rule.paramsType());
+            parse(rule, paramsJson);
         } catch (JacksonException e) {
             throw new InvalidInputException("Invalid params for " + code + ": " + e.getOriginalMessage());
         }
+    }
+
+    /**
+     * JSON literal {@code null} được Jackson đọc thành null mà không ném lỗi. Nếu để lọt, rule
+     * "enabled" nhưng NPE ở mỗi lần chấm, RuleEngine nuốt lỗi đó và rule không bao giờ hit.
+     */
+    private Object parse(Rule<?> rule, String paramsJson) {
+        Object params = json.readValue(paramsJson, rule.paramsType());
+        if (params == null) {
+            throw new InvalidInputException("Invalid params for " + rule.code() + ": must be a JSON object, not null");
+        }
+        return params;
     }
 }

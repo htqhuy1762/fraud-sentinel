@@ -4,9 +4,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +27,10 @@ import java.util.*;
 public class BlacklistService {
 
     private static final Logger log = LoggerFactory.getLogger(BlacklistService.class);
+
+    private static final RedisScript<Long> DELETE_IF_EQUALS =
+            RedisScript.of(new ClassPathResource("scripts/delete-if-equals.lua"), Long.class);
+
     private final BlacklistRepository repository;
     private final StringRedisTemplate redis;
     private final Clock clock;
@@ -50,8 +56,10 @@ public class BlacklistService {
                 type + " " + value + " is already blacklisted (entry " + old.getId() + ")");
         });
         Instant expiresAt = ttlHours == null ? null : now.plus(Duration.ofHours(ttlHours));
-        return BlacklistEntryView.of(
-            insert(type, value, reason, BlacklistSource.MANUAL, null, analyst, now, expiresAt));
+        Long id = insert(type, value, reason, BlacklistSource.MANUAL, null, analyst, now, expiresAt)
+            .orElseThrow(() -> new BlacklistStateException(
+                type + " " + value + " was blacklisted concurrently by another request"));
+        return BlacklistEntryView.of(repository.findById(id).orElseThrow());
     }
 
     /**
@@ -73,11 +81,11 @@ public class BlacklistService {
         if (value == null || value.isBlank()) {
             return;   // giao dịch không có người nhận / thiết bị thì không có gì để chặn
         }
-        if (activeEntry(type, value, actor, now).isPresent()) {
+        boolean inserted = activeEntry(type, value, actor, now).isEmpty()
+            && insert(type, value, reason, BlacklistSource.CONFIRMED_CASE, ref, actor, now, null).isPresent();
+        if (!inserted) {
             log.info("{} {} already blacklisted, skipping (alert {})", type, value, ref);
-            return;
         }
-        insert(type, value, reason, BlacklistSource.CONFIRMED_CASE, ref, actor, now, null);
     }
 
     @Transactional
@@ -86,8 +94,18 @@ public class BlacklistService {
         entry.remove(analyst, Instant.now(clock));
 
         String key = entry.redisKey();
-        afterCommit("remove " + key, () -> redis.delete(key));
+        String entryId = String.valueOf(entry.getId());
+        afterCommit("remove " + key, () -> deleteIfEquals(key, entryId));
         return BlacklistEntryView.of(entry);
+    }
+
+    /**
+     * Chỉ xóa khi key còn trỏ tới đúng mục này. Nếu một mục mới cho cùng (type, value) đã kịp SET key
+     * trước khi lệnh xóa này chạy, xóa thẳng tay sẽ làm mục mới mất khỏi Redis và kẻ gian lọt qua.
+     */
+    private boolean deleteIfEquals(String key, String expectedId) {
+        Long deleted = redis.execute(DELETE_IF_EQUALS, List.of(key), expectedId);
+        return deleted != null && deleted > 0;
     }
 
     /**
@@ -122,14 +140,20 @@ public class BlacklistService {
 
     /**
      * Lưu mục mới; ghi key Redis sau khi commit, TTL tính từ expiresAt.
+     * activeEntry() kiểm tra trước nhưng không chặn được hai request cùng qua bước kiểm tra,
+     * nên chính câu INSERT phải chịu trùng (ON CONFLICT DO NOTHING).
+     * @return id mục mới, rỗng nếu transaction khác vừa thêm cùng (type, value)
      */
-    private BlacklistEntry insert(BlacklistType type, String value, String reason, BlacklistSource source,
+    private Optional<Long> insert(BlacklistType type, String value, String reason, BlacklistSource source,
                                   String sourceRef, String actor, Instant now, Instant expiresAt) {
-        BlacklistEntry entry = repository.save(BlacklistEntry.create(
-            type, value, reason, source, sourceRef, actor, now, expiresAt));
+        Optional<Long> inserted = repository.insertIfAbsent(
+            type.name(), value, reason, source.name(), sourceRef, actor, now, expiresAt);
+        if (inserted.isEmpty()) {
+            return inserted;
+        }
 
-        String key = entry.redisKey();
-        String id = String.valueOf(entry.getId());
+        String key = BlacklistEntry.redisKey(type, value);
+        String id = String.valueOf(inserted.get());
         afterCommit("add " + key, () -> {
             if (expiresAt == null) {
                 redis.opsForValue().set(key, id);
@@ -137,7 +161,7 @@ public class BlacklistService {
                 redis.opsForValue().set(key, id, Duration.between(Instant.now(clock), expiresAt));
             }
         });
-        return entry;
+        return inserted;
     }
 
     /**
@@ -186,11 +210,14 @@ public class BlacklistService {
             }
         }
 
-        // 3. Hỏi lại DB trước khi xóa
+        // 3. Hỏi lại DB trước khi xóa; chỉ xóa nếu key vẫn giữ đúng value đã kiểm tra
         int deleted = 0;
         for (String key : candidates) {
-            if (isStale(key, now)) {
-                redis.delete(key);
+            String id = redis.opsForValue().get(key);
+            if (id == null) {
+                continue;   // key đã tự hết TTL trong lúc quét
+            }
+            if (isStale(key, id, now) && deleteIfEquals(key, id)) {
                 deleted++;
             }
         }
@@ -202,11 +229,7 @@ public class BlacklistService {
      * Key lạc thật sự, hay là mục vừa được thêm SAU lúc đọc DB ở bước 1?
      * Value của key là id, nên tra lại DB theo id.
      */
-    private boolean isStale(String key, Instant now) {
-        String id = redis.opsForValue().get(key);
-        if (id == null) {
-            return false;   // key đã tự hết TTL trong lúc quét
-        }
+    private boolean isStale(String key, String id, Instant now) {
         try {
             return repository.findById(Long.parseLong(id))
                 .map(e -> e.getRemovedAt() != null || !e.isActive(now) || !e.redisKey().equals(key))

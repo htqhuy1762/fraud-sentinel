@@ -32,23 +32,8 @@ public class BlacklistEntry {
     private String removedBy;
     private Instant removedAt;
 
+    /** Mục mới được thêm bằng BlacklistRepository.insertIfAbsent (ON CONFLICT), không qua persist. */
     protected BlacklistEntry() {}
-
-    /** @param expiresAt null = vĩnh viễn */
-    static BlacklistEntry create(BlacklistType type, String value, String reason,
-                                 BlacklistSource source, String sourceRef,
-                                 String createdBy, Instant createdAt, Instant expiresAt) {
-        BlacklistEntry e = new BlacklistEntry();
-        e.type = type;
-        e.value = value;
-        e.reason = reason;
-        e.source = source;
-        e.sourceRef = sourceRef;
-        e.createdBy = createdBy;
-        e.createdAt = createdAt;
-        e.expiresAt = expiresAt;
-        return e;
-    }
 
     /** Còn hiệu lực: chưa bị gỡ và chưa hết hạn tại thời điểm now. */
     boolean isActive(Instant now) {

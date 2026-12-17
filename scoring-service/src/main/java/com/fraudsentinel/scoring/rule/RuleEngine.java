@@ -4,6 +4,7 @@ import com.fraudsentinel.scoring.domain.Stage;
 import com.fraudsentinel.scoring.domain.Transaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -34,7 +35,13 @@ public class RuleEngine {
             try {
                 RuleResult result = run(rule, txn, cfg);
                 if (result.hit()) hits.add(result);
+            } catch (DataAccessException e) {
+                // Hạ tầng (Redis timeout / mất kết nối) lỗi: dự kiến được, bỏ qua rule. Không in stack trace
+                // vì khi Redis sập, mỗi giao dịch × mỗi rule dùng Redis sẽ in thêm vài chục dòng giống hệt nhau.
+                log.warn("Rule {} skipped for txn {}: {}: {}", rule.code(), txn.txnId(),
+                        e.getClass().getSimpleName(), e.getMostSpecificCause().getMessage());
             } catch (Exception e) {
+                // Lỗi khác là bug của rule: vẫn bỏ qua để không hỏng cả lần chấm, nhưng giữ stack trace để sửa
                 log.error("Rule {} failed for txn {}", rule.code(), txn.txnId(), e);
             }
         }

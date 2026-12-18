@@ -78,8 +78,8 @@ class BlacklistFlowIT {
         String mule = rnd("MULE");
         String device = rnd("DEV");
 
-        // 60 triệu → AMT_HIGH (60) → REVIEW → có alert để analyst xử lý
-        ScoreResult first = score(victim, mule, device, 60_000_000);
+        // 20 triệu, thiết bị mới → chỉ DEV_NEW_AMT (50) → REVIEW → có alert để analyst xử lý
+        ScoreResult first = score(victim, mule, device, 20_000_000);
         assertThat(first.decision()).isEqualTo(Decision.REVIEW);
 
         Long alertId = awaitInlineAlert(first.txnId()).getId();

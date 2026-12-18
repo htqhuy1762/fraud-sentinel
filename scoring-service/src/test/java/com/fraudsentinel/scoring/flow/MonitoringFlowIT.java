@@ -63,8 +63,9 @@ class MonitoringFlowIT {
             assertThat(found).isPresent();
             Alert alert = found.get();
             assertThat(alert.getFundsMoved()).isTrue();
-            assertThat(alert.getReasons()).isEqualTo("AMT_HIGH");
-            assertThat(alert.getDecision()).isEqualTo(Decision.REVIEW);
+            // DEV_NEW_AMT phải hit: catch-up chạy trước FeatureUpdater, nên thiết bị của chính giao dịch này còn là "mới"
+            assertThat(alert.getReasons()).isEqualTo("AMT_HIGH,DEV_NEW_AMT");
+            assertThat(alert.getDecision()).isEqualTo(Decision.BLOCK);
         });
     }
 

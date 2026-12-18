@@ -1,5 +1,6 @@
 package com.fraudsentinel.scoring.messaging;
 
+import com.fraudsentinel.scoring.feature.FeatureUpdater;
 import com.fraudsentinel.scoring.infra.InvalidMessageException;
 import com.fraudsentinel.scoring.domain.Transaction;
 import com.fraudsentinel.scoring.domain.TransactionCompletedEvent;
@@ -21,12 +22,14 @@ public class TransactionCompletedConsumer {
     private final JsonMapper json;
     private final Validator validator;
     private final TransactionHistoryService historyService;
+    private final FeatureUpdater featureUpdater;
 
-    public TransactionCompletedConsumer(ScoringService scoringService, JsonMapper json, Validator validator, TransactionHistoryService historyService) {
+    public TransactionCompletedConsumer(ScoringService scoringService, JsonMapper json, Validator validator, TransactionHistoryService historyService, FeatureUpdater featureUpdater) {
         this.scoringService = scoringService;
         this.json = json;
         this.validator = validator;
         this.historyService = historyService;
+        this.featureUpdater = featureUpdater;
     }
 
     @KafkaListener(topics = "${app.topics.transactions}")
@@ -43,5 +46,6 @@ public class TransactionCompletedConsumer {
 
         historyService.record(event);
         scoringService.monitor(event);
+        featureUpdater.onCompleted(event);
     }
 }

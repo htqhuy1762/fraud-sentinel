@@ -63,3 +63,4 @@ app:
     reconcile-ms: 300000
   features:
     known-device-days: 90
+    device-accounts-days: 30

@@ -26,8 +26,10 @@ class FeatureUpdaterTest {
 
     private static final Instant AT = Instant.parse("2026-12-16T03:00:00Z");
 
-    private final List<String> recorded = new ArrayList<>();
-    private RuntimeException failure;
+    private final List<String> knownDevices = new ArrayList<>();
+    private final List<String> deviceAccounts = new ArrayList<>();
+    private RuntimeException knownDeviceFailure;
+    private RuntimeException deviceAccountsFailure;
 
     private final FeatureUpdater updater = new FeatureUpdater(new DeviceHistory() {
         @Override
@@ -37,10 +39,23 @@ class FeatureUpdaterTest {
 
         @Override
         public void recordUse(String accountId, String deviceId, Instant at) {
-            if (failure != null) {
-                throw failure;
+            if (knownDeviceFailure != null) {
+                throw knownDeviceFailure;
             }
-            recorded.add(accountId + "|" + deviceId + "|" + at);
+            knownDevices.add(accountId + "|" + deviceId + "|" + at);
+        }
+    }, new DeviceAccounts() {
+        @Override
+        public long countIncluding(String deviceId, String accountId, Instant at) {
+            throw new AssertionError("updater chỉ được ghi, không cần đọc");
+        }
+
+        @Override
+        public void recordUse(String deviceId, String accountId, Instant at) {
+            if (deviceAccountsFailure != null) {
+                throw deviceAccountsFailure;
+            }
+            deviceAccounts.add(deviceId + "|" + accountId + "|" + at);
         }
     });
 
@@ -51,18 +66,20 @@ class FeatureUpdaterTest {
     }
 
     @Test
-    void executed_transaction_records_the_device_at_event_time() {
+    void executed_transaction_updates_both_features_at_event_time() {
         updater.onCompleted(event("DEV1", TxnStatus.EXECUTED));
 
-        assertThat(recorded).containsExactly("ACC1|DEV1|" + AT);
+        assertThat(knownDevices).containsExactly("ACC1|DEV1|" + AT);
+        assertThat(deviceAccounts).containsExactly("DEV1|ACC1|" + AT);
     }
 
-    // Bị chặn rồi thử lại: thiết bị không được thành "quen" chỉ vì đã thử một lần
+    // Bị chặn: thiết bị không được thành "quen", nhưng tài khoản vẫn bị tính là đã dùng thiết bị
     @Test
-    void declined_transaction_does_not_record_the_device() {
+    void declined_transaction_counts_for_device_accounts_but_not_as_known_device() {
         updater.onCompleted(event("DEV1", TxnStatus.DECLINED));
 
-        assertThat(recorded).isEmpty();
+        assertThat(knownDevices).isEmpty();
+        assertThat(deviceAccounts).containsExactly("DEV1|ACC1|" + AT);
     }
 
     @ParameterizedTest
@@ -71,20 +88,22 @@ class FeatureUpdaterTest {
     void missing_device_is_not_recorded(String device) {
         updater.onCompleted(event(device, TxnStatus.EXECUTED));
 
-        assertThat(recorded).isEmpty();
+        assertThat(knownDevices).isEmpty();
+        assertThat(deviceAccounts).isEmpty();
     }
 
     // Redis lỗi: không làm hỏng luồng monitoring, chỉ một dòng WARN không stack trace (Invariant 4)
     @Test
-    void infrastructure_failure_is_swallowed_with_one_warn_line(CapturedOutput output) {
-        failure = new QueryTimeoutException("Redis command timed out",
+    void infrastructure_failure_is_one_warn_line_and_does_not_stop_the_other_feature(CapturedOutput output) {
+        knownDeviceFailure = new QueryTimeoutException("Redis command timed out",
                 new RuntimeException("Command timed out after 200 millisecond(s)"));
 
         updater.onCompleted(event("DEV1", TxnStatus.EXECUTED));
 
+        assertThat(deviceAccounts).hasSize(1);
         assertThat(output.getAll())
                 .contains("WARN")
-                .contains("Feature update skipped for txn T1: QueryTimeoutException: "
+                .contains("Feature update skipped (known device) for txn T1: QueryTimeoutException: "
                         + "Command timed out after 200 millisecond(s)")
                 .doesNotContain("\tat ");
     }
@@ -92,7 +111,7 @@ class FeatureUpdaterTest {
     // Lỗi khác là bug: phải ném ra để consumer retry rồi đưa message vào DLT, không nuốt im lặng
     @Test
     void other_failures_propagate() {
-        failure = new IllegalStateException("boom");
+        deviceAccountsFailure = new IllegalStateException("boom");
 
         assertThatThrownBy(() -> updater.onCompleted(event("DEV1", TxnStatus.EXECUTED)))
                 .isInstanceOf(IllegalStateException.class)

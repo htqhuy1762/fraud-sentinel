@@ -41,10 +41,10 @@ class MonitoringFlowIT {
         return UUID.randomUUID().toString();
     }
 
-    /** 10:00 sáng giờ VN → TIME_NIGHT không bị hit. */
+    /** 10:00 sáng giờ VN → TIME_NIGHT không bị hit. Mỗi tài khoản một thiết bị riêng → DEV_SHARED không bị hit. */
     private static Transaction txn(String txnId, String accountId, long amount) {
         return new Transaction(txnId, accountId, BigDecimal.valueOf(amount), "VND",
-                "MOBILE", "ACC-RECEIVER", "DEV-1", "10.0.0.1", Instant.parse("2026-10-15T03:00:00Z"));
+                "MOBILE", "ACC-RECEIVER", "DEV-" + accountId, "10.0.0.1", Instant.parse("2026-10-15T03:00:00Z"));
     }
 
     private void publish(TransactionCompletedEvent event) throws Exception {
